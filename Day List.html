@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Day List</title>
+<meta name="claude:search" content="A daily planner and habit tracker. Add timed tasks for chosen weekdays, tick them off in order and keep a streak. A simple timeline list designed for phones.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#231a3d;--mute:#665f7c;--line:#cdd3df;--go:#4b35c9;--xp:#f2a900;--onGo:#fff;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171226;--card:#231c38;--ink:#f0edfa;--mute:#aaa3c2;--line:#40375c;--go:#a999ff;--onGo:#171226;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#171226;--card:#231c38;--ink:#f0edfa;--mute:#aaa3c2;--line:#40375c;--go:#a999ff;--onGo:#171226;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:20px 16px 40px}
+h1{font-size:2rem;margin:0}h2{font-size:1.2rem;margin:28px 0 10px}
+p{color:var(--mute);margin:4px 0}
+.remove{flex:none;padding:0 10px;font-size:.85rem}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+button,input{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+button{cursor:pointer}
+button[aria-pressed=true],.main{background:var(--go);border-color:var(--go);color:var(--onGo);font-weight:700}
+.days button{padding:0;font-size:.85rem}
+ul{list-style:none;padding:0;margin:16px 0}
+li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+time{width:52px;font-weight:700;font-variant-numeric:tabular-nums}
+.name{flex:1;min-width:0;text-align:left;border:0;background:none;overflow-wrap:anywhere}
+.tick{width:44px;border-radius:50%;border:2px solid var(--go);flex:none}
+li.done .name,li.done time{text-decoration:line-through;color:var(--mute)}
+li.done .tick{background:var(--go);color:var(--onGo)}
+.row{display:flex;gap:8px;margin-bottom:8px}.row input[type=text]{flex:1;min-width:0;padding:0 10px}.row input[type=time]{padding:0 8px}
+.row .main{flex:1}
+[hidden]{display:none!important}time{width:76px;flex:none}.wide{width:100%;margin-top:8px}label{display:block;margin-bottom:8px}label input{margin-left:8px;padding:0 10px;min-width:130px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Today</h1>
+<section id="stats"><p id="streak"></p></section>
+<nav class="days" id="tabs" aria-label="Day of the week" hidden></nav>
+<ul id="list"></ul>
+<section id="home" hidden>
+<button class="wide" id="edit">Edit tasks</button><button class="wide" id="hist">Skipped tasks</button><ul id="log" hidden></ul><button class="wide" id="cal" hidden>Add reminders to Calendar</button>
+</section>
+<section id="editor" hidden>
+<h2 id="formTitle">Add a task</h2>
+<div class="row"><input type="text" id="name" placeholder="e.g. Workout" aria-label="Task name" maxlength="80"></div>
+<label>Time <input type="time" id="time" value="09:00"></label>
+<p>Repeat on</p><div class="days" id="repeat"></div>
+<div class="row" style="margin-top:8px"><button class="main" id="save">Add task</button><button id="del" hidden>Delete</button><button id="cancel" hidden>Cancel</button></div>
+<button class="wide" id="finish">Done, show my day</button>
+</section>
+<p id="note" role="status">Loading your tasks…</p>
+</main>
+<script>
+const D=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],$=id=>document.getElementById(id);
+const today=()=>(new Date().getDay()+6)%7, stamp=()=>new Date().toLocaleDateString('en-CA');
+let S={tasks:[],date:'',done:[],streak:0,best:0,log:[]},day=today(),repeat=[day],editing=null,ref=null,ready=false,editMode=false,dl=null;
+const key=d=>d.toLocaleDateString('en-CA'), on=wd=>S.tasks.filter(t=>t.days.includes(wd)).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
+const fmt=v=>{if(!v)return 'No time';const [h,m]=v.split(':');return (h%12||12)+':'+m+(h<12?' am':' pm')};
+function fresh(){
+  const now=stamp();if(!ready||S.date>=now)return;
+  if(S.date)for(let d=new Date(S.date+'T12:00'),first=true;key(d)<now;d.setDate(d.getDate()+1),first=false){
+    const list=on((d.getDay()+6)%7);if(!list.length)continue;
+    const s=list.filter(t=>!(first&&S.done.includes(t.id))).map(t=>t.name);
+    S.streak=s.length?0:S.streak+1;S.best=Math.max(S.best,S.streak);
+    S.log=[{d:key(d),n:list.length,s},...S.log].slice(0,30);
+  }
+  S.date=now;S.done=[];save();
+}
+function save(){
+  try{localStorage.setItem('daylist',JSON.stringify(S))}catch(e){}
+  if(ref)ref.set(S).catch(()=>$('note').textContent='Couldn’t save to your account. Check your connection, then make the change again.');
+}
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function chips(box,on,pick){box.replaceChildren(...D.map((d,i)=>{const b=el('button',d);b.setAttribute('aria-pressed',on(i));b.onclick=()=>{pick(i);draw()};return b}))}
+function draw(){
+  fresh();
+  const setup=ready&&(editMode||!S.tasks.length);
+  if(setup)editMode=true; else day=today();
+  $('title').textContent=setup?'Your tasks':'Today';
+  $('stats').hidden=setup;$('tabs').hidden=$('editor').hidden=!setup;$('home').hidden=setup||!ready;
+  const items=on(day),all=on(today()),n=S.streak+(all.length&&all.every(t=>S.done.includes(t.id))?1:0);
+  $('streak').textContent=`Streak: ${n} ${n===1?'day':'days'} (best ${Math.max(S.best,n)})`;
+  chips($('tabs'),i=>i===day,i=>{day=i;reset()});
+  chips($('repeat'),i=>repeat.includes(i),i=>repeat=repeat.includes(i)?repeat.filter(x=>x!==i):[...repeat,i]);
+  $('list').replaceChildren(...items.map(t=>{
+    const done=!setup&&S.done.includes(t.id),li=el('li','',done?'done':''),name=el(setup?'button':'span',t.name,'name');
+    li.append(el('time',fmt(t.time)),name);
+    if(setup){name.onclick=()=>{editing=t.id;$('name').value=t.name;$('time').value=t.time||'09:00';repeat=[...t.days];form();draw();$('formTitle').scrollIntoView()};
+      const x=el('button','Delete','remove');let sure=false;x.setAttribute('aria-label','Delete '+t.name);
+      x.onclick=()=>{if(!sure){sure=true;x.textContent=t.days.length>1?'Delete all days?':'Confirm?';return}S.tasks=S.tasks.filter(y=>y.id!==t.id);if(editing===t.id)reset();save();draw()};li.append(x)}
+    else{const tick=el('button',done?'✓':'','tick');tick.setAttribute('aria-label',(done?'Untick ':'Tick off ')+t.name);tick.disabled=!ready;
+      tick.onclick=()=>{fresh();const was=S.done.includes(t.id);S.done=was?S.done.filter(x=>x!==t.id):[...S.done,t.id];save();draw()};li.append(tick)}
+    return li}));
+  if(ready&&!items.length)$('list').append(el('p',setup?'No tasks for this day yet. Add one below.':'Nothing planned today.'));
+  $('log').replaceChildren(...(S.log.length?S.log.map(e=>el('li',new Date(e.d+'T12:00').toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})+': '+(e.s.length?`skipped ${e.s.length} of ${e.n} (${e.s.join(', ')})`:'all done'))):[el('li','No finished days yet.')]));
+  $('cal').hidden=!dl||!S.tasks.length;
+  $('finish').hidden=!S.tasks.length;
+}
+function form(){$('formTitle').textContent=editing?'Edit task':'Add a task';$('save').textContent=editing?'Save changes':'Add task';$('del').hidden=$('cancel').hidden=!editing}
+function reset(){editing=null;$('name').value='';$('time').value='09:00';repeat=[day];form()}
+$('save').onclick=()=>{
+  const name=$('name').value.trim();
+  if(!name||!repeat.length||!$('time').value){$('note').textContent='Give the task a name and a time, and pick at least one day.';return}
+  const t={id:editing||Date.now().toString(36),name,time:$('time').value,days:repeat};
+  S.tasks=[...S.tasks.filter(x=>x.id!==t.id),t];$('note').textContent='';reset();save();draw();
+};
+$('del').onclick=()=>{S.tasks=S.tasks.filter(t=>t.id!==editing);reset();save();draw()};
+$('cancel').onclick=()=>{reset();draw()};
+function load(data){S={...S,...JSON.parse(JSON.stringify(data))}}
+function local(){try{const v=localStorage.getItem('daylist');if(v)load(JSON.parse(v))}catch(e){}ready=true;$('note').textContent='Saving on this device only.';draw()}
+async function start(){
+  draw();
+  try{
+    const [db,user]=window.claude?await Promise.all([claude.use('db'),claude.use('user')]):[null,null];
+    if(!db||!user)return local();
+    const doc=db.doc('data/users/'+await user.id()+'/state');
+    const timer=setTimeout(()=>$('note').textContent='Still loading. Check your connection.',10000);
+    doc.onSnapshot(s=>{
+      if(s.metadata&&s.metadata.fromCache)return;
+      clearTimeout(timer);ref=doc;if(s.exists)load(s.data());
+      ready=true;$('note').textContent='';draw();
+    },()=>{clearTimeout(timer);$('note').textContent='Couldn’t load your tasks. Close the page and open it again.'});
+  }catch(e){local()}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(S.date!==stamp()){day=today();reset()}draw()}});
+$('edit').onclick=()=>{editMode=true;day=today();reset();draw()};
+$('finish').onclick=()=>{editMode=false;reset();draw()};
+$('hist').onclick=()=>$('log').hidden=!$('log').hidden;
+$('cal').onclick=async()=>{
+  const z=s=>s.replace(/[\\;,]/g,'\\$&'),now=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
+  const ev=S.tasks.filter(t=>t.time).flatMap(t=>{const d=new Date();while(!t.days.includes((d.getDay()+6)%7))d.setDate(d.getDate()+1);
+    return ['BEGIN:VEVENT','UID:'+t.id+'@daylist','DTSTAMP:'+now,'DTSTART:'+key(d).replace(/-/g,'')+'T'+t.time.replace(':','')+'00','DURATION:PT15M','RRULE:FREQ=WEEKLY;BYDAY='+t.days.map(i=>['MO','TU','WE','TH','FR','SA','SU'][i]),'SUMMARY:'+z(t.name),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+z(t.name),'TRIGGER:PT0M','END:VALARM','END:VEVENT']});
+  try{await dl.save({filename:'day-list-reminders.ics',data:['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Day List//EN',...ev,'END:VCALENDAR'].join('\r\n')})}catch(e){$('note').textContent='The reminder file wasn’t saved.'}
+};
+if(window.claude)claude.use('downloads').then(d=>{dl=d;draw()});
+start();
+</script>
+</body>
+</html>
